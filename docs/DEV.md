@@ -39,6 +39,7 @@ All optional, all combine.
 | `?cam=x,y,z,tx,ty,tz` | A fixed camera at the first point looking at the second. The haze is pushed back to suit the distance. |
 | `?yaw=90` | Face this way on arrival, in degrees. 0 is north, 90 is west. |
 | `?ui=0` | Skip the interface even when it exists. |
+| `?h=dusk` `night` | Start at that hour. `#h=night` in the address does the same and is what the page writes itself. |
 
 District ids: trailhead, switchboard, commons, terraces, maskgarden, observatory, studio, greenhouse,
 skyharbor, boneyard, postcards.
@@ -111,6 +112,42 @@ after any change that adds geometry.
 
 Headless Chromium draws in software, so frame times mean nothing there. Judge the pictures, the draw
 calls and the triangles. Everything under `.shots/` is ignored by git.
+
+## Checks
+
+```
+npm test                                   # captions, map, hours, passport, ride and moods agree. No browser
+npm run smoke -- --port 5173               # drives the interface in headless Chromium. Add --phone, --shots dir
+node scripts/listen.mjs --port 5173        # renders every place's sound and measures it. Add --wav dir to keep it
+```
+
+`.github/workflows/check.yml` runs the types, `npm test` and both builds on every pull request. The
+smoke and sound checks need Playwright and a server, so they are run by hand.
+
+## The hours
+
+`src/engine/hours.ts` holds one list of numbers per hour: tint, lift, saturation, glow, stars, the
+light he carries, the way the light comes from and how far each sky stop leans. Changing hour blends
+the list over 3.2 seconds. With `amount` at 0, the afternoon, the ink shader skips the step, so a
+change to the grades cannot touch the afternoon picture. To check: `scripts/shot.mjs --tour` before
+and after, and compare the files.
+
+Nothing is marked as a light. At night the shader treats a colour as lit when it is warm, bright and
+at least half flat (`warm` in `src/engine/ink.ts`), and the pale blue `palette.glass` panes at flat 0.6
+as lit windows. So a new lamp needs no more than a colour like `#f6d98a` and `flat: 0.6` or above. If
+something glows that should not, lower its `flat` or its red.
+
+## The ride
+
+`src/ui/ride.ts`. Each stop has a starting camera in `FROM`: metres back from the arrival point, up,
+and to his right. When a district changes, look at its first frame: a building in the way there is the
+one thing that goes wrong. `world.setView({ eye, look, weight })` holds the camera, and `weight` 0 is
+the walking camera, so the way down always ends exactly where the walk begins.
+
+## The picture beside a shared link
+
+`public/card.png`, 1200 by 630. A share card needs its full address, so the tags are only added when
+`LONG_SUNDAY_URL` is set at build time. The Pages workflow sets it. The locked copy never has it.
 
 ## Adding a district
 

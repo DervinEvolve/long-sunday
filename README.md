@@ -159,12 +159,21 @@ Download sizes from a fresh `vite build`:
 
 | File | Size | Gzipped |
 | --- | --- | --- |
-| Main script: engine, interface, captions, three.js | 796 kB | 239 kB |
-| Style sheet | 38 kB | 7.5 kB |
+| Main script: engine, interface, captions, three.js | 820 kB | 248 kB |
+| Style sheet | 44 kB | 8.3 kB |
+| Sound, only when it is turned on | 7 kB | 2.7 kB |
 | One script per district, fetched while the title card is up | 17 to 36 kB | 6.6 to 14.0 kB |
 | Lettering font, woff2 | 13 kB and 7 kB | |
 | Built look's code, only on the first switch | 80 kB | 28.1 kB |
-| `npm run build:single`, everything in one HTML file | 1.25 MB | 416 kB |
+| `npm run build:single`, everything in one HTML file | 1.29 MB | 430 kB |
+
+## The rest of the day
+
+The drawing has three hours: afternoon, dusk and night. At night the lamps and some of the windows are lit, stars come out behind the clouds, and he carries a small pool of light. No geometry or file was added for it. Lit things were already drawn as warm, half flat colour, so the shader knows them by that, and the afternoon skips the step and is the same picture it was, pixel for pixel. The built look was baked in one light and keeps it.
+
+There is sound, off until you ask for it. It is all code too: a slow chord, a few plucked notes and the air of each place, written as it plays, so there are no recordings. The Switchboard has an old dial in it, Sky Harbor has a whale, and at night there are crickets.
+
+The camera button makes a postcard of the view, with the name of the place and a postmark of the day. The passport takes a stamp for every place you walk to, and the last stamp brings the evening in. Both stay on your device.
 
 ## How I made it
 
@@ -178,12 +187,12 @@ It is written in TypeScript with three.js 0.180 and built with Vite. The drawing
 
 ## Walk it
 
-- Keyboard: WASD or the arrow keys to walk, Shift to run, E to look closer, M for the map, L for Drawn or Built, Esc to close.
+- Keyboard: WASD or the arrow keys to walk, Shift to run, E to look closer, M for the map, L for Drawn or Built, Esc to close. T turns the hour, N the sound, P makes a postcard, B opens the passport.
 - Mouse: drag to look.
 - Phone: left thumb to walk, drag anywhere else to look, tap a marker to look closer.
 - A gamepad works if one is connected.
 
-Short on time? Choose **Read the index** on the title card. It lists everything in the world on one page. The settings have a choice that stills the decoration for anyone who prefers less motion, and the page follows the system setting for that when it opens.
+Short on time? Choose **Take the ride** on the title card. The camera comes down into every place in order, with one line about each, in just under three minutes. You can pause it, step through it, or get off and walk from any stop. **Read the index** lists everything in the world on one page. The settings have a choice that stills the decoration for anyone who prefers less motion, and the page follows the system setting for that when it opens.
 
 <p align="center">
   <img src="docs/media/interface.gif" width="720" alt="Animated loop in the Mask Garden at sunset: he walks up to the founder's stone, a prompt appears at the bottom of the screen, a caption panel opens on the right with the Diaspora DAO entry, then closes.">
@@ -239,7 +248,9 @@ The lock is exactly as strong as the password, and anyone who has it can pass it
 | `public/real/` | The built version's files and their credits |
 | `tools/real/` | The Blender pipeline |
 | `tools/character/`, `dev/` | Test pages for the figure, the kit and the land |
-| `scripts/` | Screenshots, the loops on this page, and the lock |
+| `src/audio/` | The sound |
+| `tests/` | Checks that need no browser, `npm test` |
+| `scripts/` | Screenshots, the loops on this page, the browser check, the sound check and the lock |
 | `docs/` | The plan, the kit, working notes, the built version's pipeline, and the pictures here |
 
 ## What I have not verified
@@ -251,5 +262,6 @@ The counts and pictures on this page came from headless Chromium drawing in soft
 - Safari and Firefox. Only Chromium was used.
 - The built version on a real graphics card: how long the first switch takes (26 to 40 seconds in software here), and how memory holds up on real devices against the ceilings above.
 - A screen reader, by ear.
+- The sound, by ear. It was rendered to numbers and checked for level, clipping and silence.
 - The GitHub Pages workflow and a Vercel build. Neither has been run yet.
 - A stale bake. When a district changes inside a mesh the bake already covers, the built version shows the old shape until that district is baked again, and nothing warns about it.
