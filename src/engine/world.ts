@@ -12,6 +12,8 @@ import type {
   DistrictId,
   DistrictModule,
   DistrictSite,
+  HeldView,
+  Hour,
   Look,
   PoiHit,
   QualityTier,
@@ -26,6 +28,7 @@ import type { Quality } from './quality';
 import type { RealDebug, RealLook } from '../real/api';
 import { buildTerrain, heightAt, inBounds } from './terrain';
 import { createSky, skyColors, skyHex, type Sky, type SkyHex } from './sky';
+import { HOURS, HOUR_SECONDS, blendGrade, gradeOf, skyAtHour } from './hours';
 import { buildScatter } from './scatter';
 import { createCharacter, type Character } from './character';
 import { createController, type Controller, type WorldCollider } from './controller';
@@ -351,7 +354,7 @@ export function createWorld(opts: WorldOpts): World {
   // -------------------------------------------------------------------------------------------
   // Events
   // -------------------------------------------------------------------------------------------
-  const listeners: Listeners = { progress: [], ready: [], district: [], poi: [], interact: [], quality: [], moved: [], look: [] };
+  const listeners: Listeners = { progress: [], ready: [], district: [], poi: [], interact: [], quality: [], moved: [], look: [], hour: [] };
 
   function on<K extends keyof WorldEvents>(event: K, cb: (payload: WorldEvents[K]) => void): () => void {
     const list = listeners[event] as ((payload: WorldEvents[K]) => void)[];
@@ -455,6 +458,9 @@ export function createWorld(opts: WorldOpts): World {
   let started = false;
   let paused = false;
   let movedOnce = false;
+  /** The interface is showing him round, and may be holding the camera. */
+  let guided = false;
+  let held: HeldView | null = null;
   controller.frameFor('title');
   input.setEnabled(false);
 
@@ -767,13 +773,88 @@ export function createWorld(opts: WorldOpts): World {
   // Per frame
   // -------------------------------------------------------------------------------------------
   const skyRGB = skyColors();
+  const skyHour = skyColors();
+  // The hour. The light moves from wherever it is now to the hour asked for, on the real clock.
+  const grades = Object.fromEntries(HOURS.map((h) => [h, gradeOf(h, SUN.toArray())])) as Record<Hour, Float64Array>;
+  let hourNow: Hour = 'day';
+  let hourT = 1;
+  const gradeFrom = grades.day.slice();
+  const gradeNow = grades.day.slice();
+  // A camera the interface holds, for the guided ride.
+  const heldEye = new THREE.Vector3();
+  const heldTurn = new THREE.Quaternion();
+  const heldMat = new THREE.Matrix4();
+  const heldLook = new THREE.Vector3();
+  const pulseNow = { speed: 0, grounded: true };
+
+  function stepHour(dt: number): void {
+    if (hourT < 1) {
+      hourT = calm || still ? 1 : Math.min(1, hourT + dt / HOUR_SECONDS);
+      blendGrade(gradeFrom, grades[hourNow], hourT * hourT * (3 - 2 * hourT), gradeNow);
+    }
+    ink.setHour(gradeNow, controller.position);
+  }
+
+  function holdRig(): void {
+    if (!held || held.weight <= 0) return;
+    heldEye.fromArray(held.eye);
+    heldEye.y = Math.max(heldEye.y, heightAt(heldEye.x, heldEye.z) + 1.2);
+    heldTurn.setFromRotationMatrix(heldMat.lookAt(heldEye, heldLook.fromArray(held.look), rig.up));
+    rig.position.lerp(heldEye, held.weight);
+    rig.quaternion.slerp(heldTurn, held.weight);
+  }
+
+  /** Sky and picture for a camera, with nothing moved on. */
+  function draw(cam: THREE.PerspectiveCamera): void {
+    if (sky) {
+      if (useFree) sky.colorsAt(cam.position.x, cam.position.z, skyRGB);
+      else sky.colorsAt(controller.position.x, controller.position.z, skyRGB);
+      ink.setSky(skyHex(skyAtHour(skyRGB, gradeNow, skyHour), skyNow));
+    }
+    if (real !== null && real.active()) {
+      // The built look was baked in one light, so it takes the day's sky at every hour.
+      real.setSky(skyRGB);
+      real.render(scene, cam, simT, lookMix, lookAim === 1);
+    } else ink.render(scene, cam, simT);
+  }
+
+  function capture(width: number, height: number): HTMLCanvasElement {
+    const cam = useFree ? free : rig;
+    const copy = document.createElement('canvas');
+    copy.width = width;
+    copy.height = height;
+    const { width: w, height: h, pixelRatio: p } = sizeNow;
+    const { aspect: camAspect, fov } = cam;
+    const size = (x: number, y: number, r: number): void => {
+      ink.setSize(x, y, r);
+      if (real) real.setSize(x, y, r);
+    };
+    try {
+      // Line widths are in CSS pixels, so draw on a page of ordinary width and raise the ratio.
+      const page = Math.min(width, 1100);
+      size(page, (page * height) / width, width / page);
+      cam.aspect = width / height;
+      // An upright phone looks through a taller lens than a postcard wants.
+      cam.fov = Math.min(fov, 58);
+      cam.updateProjectionMatrix();
+      draw(cam);
+      copy.getContext('2d')?.drawImage(canvas, 0, 0, width, height);
+    } finally {
+      size(w, h, p);
+      cam.aspect = camAspect;
+      cam.fov = fov;
+      cam.updateProjectionMatrix();
+      draw(cam);
+    }
+    return copy;
+  }
   const skyNow: SkyHex = { top: 0x5a64cc, mid: 0xa9b0ee, horizon: 0xf8dcc6, haze: 0xf3d2c4 };
   ink.setSky(skyNow);
   let pausedTick = 0;
 
   function trackDistricts(dt: number, px: number, py: number, pz: number, cam: THREE.PerspectiveCamera): void {
     const eye = cam.position;
-    const far = useFree ? Infinity : DRAW_FAR[quality.tier];
+    const far = useFree || held?.wide ? Infinity : DRAW_FAR[quality.tier];
     cam.updateMatrixWorld();
     frustum.setFromProjectionMatrix(viewProj.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
 
@@ -843,7 +924,7 @@ export function createWorld(opts: WorldOpts): World {
     }
     if (stand !== standing) {
       standing = stand;
-      if (stand >= 0) visitedSet.add(places[stand].site.id);
+      if (stand >= 0 && !guided) visitedSet.add(places[stand].site.id);
       emit('district', stand >= 0 ? places[stand].site : null);
     }
   }
@@ -904,6 +985,8 @@ export function createWorld(opts: WorldOpts): World {
       figure.setSlope(controller.slopeX, controller.slopeZ);
     }
 
+    holdRig();
+    stepHour(dt);
     const cam = useFree ? free : rig;
     const realOn = real !== null && real.active();
     if (realOn) real!.update(dt, px, py, pz);
@@ -919,17 +1002,9 @@ export function createWorld(opts: WorldOpts): World {
     input.endFrame();
 
     moveMarkers(ambT);
-    if (sky) {
-      sky.update(drift, ambT, cam.position);
-      if (useFree) sky.colorsAt(cam.position.x, cam.position.z, skyRGB);
-      else sky.colorsAt(px, pz, skyRGB);
-      ink.setSky(skyHex(skyRGB, skyNow));
-    }
+    if (sky) sky.update(drift, ambT, cam.position);
     if (scatterUpdate) scatterUpdate(drift, ambT);
-    if (realOn) {
-      real!.setSky(skyRGB);
-      real!.render(scene, cam, simT, lookMix, lookAim === 1);
-    } else ink.render(scene, cam, simT);
+    draw(cam);
     // The change-over's clock starts once its first frame is on screen. That frame can be a slow one.
     if (lookWall === 0) lookWall = performance.now();
   }
@@ -1181,7 +1256,7 @@ export function createWorld(opts: WorldOpts): World {
     ink.setQuality(quality.tier);
     if (fogTier !== quality.tier) {
       fogTier = quality.tier;
-      if (!useFree) setFog(FOG_NEAR, fogFar(quality.tier));
+      if (!useFree && !held?.wide) setFog(FOG_NEAR, fogFar(quality.tier));
     }
     if (real) real.setTier(quality.tier);
   };
@@ -1250,12 +1325,44 @@ export function createWorld(opts: WorldOpts): World {
       if (started) return;
       started = true;
       controller.frameFor('play');
-      input.setEnabled(!paused);
+      input.setEnabled(!paused && !guided);
     },
     setPaused(p: boolean) {
       paused = p;
       pausedTick = 0;
-      input.setEnabled(started && !paused);
+      input.setEnabled(started && !paused && !guided);
+    },
+    hour: () => hourNow,
+    setHour(h) {
+      if (!HOURS.includes(h) || h === hourNow) return;
+      hourNow = h;
+      gradeFrom.set(gradeNow);
+      hourT = 0;
+      emit('hour', h);
+    },
+    setGuided(on) {
+      if (on === guided) return;
+      guided = on;
+      input.setEnabled(started && !paused && !guided);
+      // Wherever the ride left him, he is there now.
+      if (!on && standing >= 0) visitedSet.add(places[standing].site.id);
+    },
+    setView(view) {
+      const wide = !!view?.wide;
+      if (wide !== !!held?.wide && !useFree) {
+        if (wide && view) {
+          const reach = Math.hypot(view.eye[0] - view.look[0], view.eye[1] - view.look[1], view.eye[2] - view.look[2]);
+          setFog(Math.max(FOG_NEAR, reach * 0.65), Math.max(FOG_FAR, reach * 4));
+        } else setFog(FOG_NEAR, fogFar(quality.tier));
+      }
+      held = view;
+    },
+    groundAt: heightAt,
+    capture,
+    pulse() {
+      pulseNow.speed = paused || !started ? 0 : controller.speed;
+      pulseNow.grounded = controller.grounded;
+      return pulseNow;
     },
     teleport,
     player() {
