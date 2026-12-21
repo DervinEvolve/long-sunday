@@ -7,6 +7,16 @@ export type QualityTier = 'low' | 'medium' | 'high';
 /** The two looks of the one world. 'ink' is the drawing. 'real' is the same place as if it had been
  *  built from the same blueprints and photographed late in the day. */
 export type Look = 'ink' | 'real';
+/** The hour in the drawing. The built look is baked in one light and keeps it. */
+export type Hour = 'day' | 'dusk' | 'night';
+/** A camera held by the interface. `weight` 1 is this camera, 0 is the walking one. World metres. */
+export interface HeldView {
+  eye: readonly [number, number, number];
+  look: readonly [number, number, number];
+  weight: number;
+  /** Seen from off the island: the haze is pushed back and no district is dropped for distance. */
+  wide?: boolean;
+}
 
 /** A point on the ground plane. x is east, z is south. Metres. */
 export interface Vec2 {
@@ -348,6 +358,8 @@ export interface WorldEvents {
   /** A change of look. 'loading' repeats with `progress` going 0..1 while the real look's files come
    *  in. 'on' fires when that look fills the screen. 'failed' means the world stayed in the ink look. */
   look: { look: Look; state: 'loading' | 'on' | 'failed'; progress?: number };
+  /** The hour asked for changed. The light follows over a few seconds. */
+  hour: Hour;
 }
 
 export interface WorldApi {
@@ -382,4 +394,18 @@ export interface WorldApi {
    *  shown as it is. Asking again while a change is under way is fine: the last request wins, and
    *  every pending call settles when it has. */
   setLook(look: Look): Promise<void>;
+  /** The hour asked for last. */
+  hour(): Hour;
+  /** Turn the drawing to another hour. The built look does not change. */
+  setHour(hour: Hour): void;
+  /** While guided, the walking controls are off and the places he is put in do not count as visited. */
+  setGuided(on: boolean): void;
+  /** Hold the camera somewhere, or blend it with the walking one. Null gives it back. */
+  setView(view: HeldView | null): void;
+  /** Height of the ground at a point, world metres. */
+  groundAt(x: number, z: number): number;
+  /** Draw the view once at this size and hand back a copy, in whichever look is on. */
+  capture(width: number, height: number): HTMLCanvasElement;
+  /** How he is moving, for the sound of it. The same object every call. */
+  pulse(): { speed: number; grounded: boolean };
 }

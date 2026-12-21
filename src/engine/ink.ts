@@ -12,6 +12,7 @@
 import * as THREE from 'three';
 import type { ColorLike, InkKit, QualityTier } from '../types';
 import { palette } from '../world/palette';
+import { G } from './hours';
 import { createKit, toHex } from './kit';
 import { createLettering } from './lettering';
 
@@ -37,6 +38,8 @@ export interface Ink {
   setStill(still: boolean): void;
   /** Reduced motion: plants stop swaying and the paper grain stops boiling. The line itself is unchanged. */
   setCalm(calm: boolean): void;
+  /** The hour's grade (engine/hours.ts) and where the visitor stands, for the light he carries. */
+  setHour(grade: Float64Array, at: THREE.Vector3): void;
   /** Draws the frame. With `into` the finished page goes to that target and not to the screen: the
    *  second look uses it during a change-over, to dissolve from one picture into the other. */
   render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, timeSeconds: number, into?: THREE.WebGLRenderTarget | null): void;
@@ -95,6 +98,7 @@ varying vec3 vHatchP;
 varying vec2 vUv;
 varying vec4 vParams;   // flat, extra hatch, dither coverage, lettering mode
 varying vec3 vInk;
+varying vec3 vWorldP;
 flat varying float vId;
 
 vec3 toSrgb(vec3 c) {
@@ -134,6 +138,7 @@ void main() {
   vParams = vec4(aColor.a, aData.y, aData.z, aInk.a);
   vInk = aInk.rgb;
   vId = id / 255.0;
+  vWorldP = wp.xyz;
   gl_Position = projectionMatrix * viewMatrix * wp;
 }
 `;
@@ -152,6 +157,13 @@ uniform float uMidDepth;
 uniform float uPx;
 uniform float uHatchGap;
 uniform float uCross;
+// The hour. uHour 0 is the afternoon, and then none of it runs.
+uniform float uHour;
+uniform vec3 uTint;
+uniform vec3 uLift;
+uniform float uSat;
+uniform float uGlow;
+uniform vec4 uLamp;       // where he stands, and how bright the light he carries is
 
 varying vec3 vColor;
 varying vec3 vNormalW;
@@ -159,6 +171,7 @@ varying vec3 vHatchP;
 varying vec2 vUv;
 varying vec4 vParams;
 varying vec3 vInk;
+varying vec3 vWorldP;
 flat varying float vId;
 
 float bayer4(vec2 p) {
@@ -246,6 +259,31 @@ void main() {
   col = mix(col, vInk, cov);
   hatch *= 1.0 - cov;
 
+  if (uHour > 0.0) {
+    // Lit windows, lamps and lanterns were always drawn as warm, bright, half flat colour. That is
+    // enough to know them by, so nothing has to be marked and the baked files stay as they are.
+    float warm = smoothstep(0.1, 0.24, vColor.r - vColor.b) * smoothstep(0.76, 0.86, vColor.r) * smoothstep(0.62, 0.76, vColor.g)
+      * smoothstep(0.42, 0.56, flatness);
+    vec3 g = mix(vec3(dot(col, vec3(0.299, 0.587, 0.114))), col, uSat) * uTint + uLift;
+    vec3 lit = vColor * vec3(1.05, 1.0, 0.94);
+    // Some panes are drawn pale blue by day, with the sky in them. Someone is home behind those too.
+    float pane = (1.0 - smoothstep(0.02, 0.05, distance(vColor, vec3(0.643, 0.859, 0.886)))) * step(0.55, flatness) * step(flatness, 0.65);
+    lit = mix(lit, vec3(0.98, 0.83, 0.5), pane);
+    warm = max(warm, pane * 0.9);
+    if (flatness > 0.98 && distance(vWorldP, cameraPosition) > 1150.0) {
+      // Only the drawn sun and moon hang this far out. The sun goes down and the moon stays.
+      if (warm > 0.4 && bayer4(gl_FragCoord.xy) < uLamp.w) discard;
+      g = mix(g, vColor, 0.92);
+      warm = 0.0;
+    }
+    // The light he carries falls in two flat rings, like every other light in the drawing.
+    float d = distance(vWorldP, uLamp.xyz);
+    float pool = (0.42 * (1.0 - smoothstep(4.3, 4.5, d)) + 0.3 * (1.0 - smoothstep(8.6, 9.0, d))) * uLamp.w;
+    g = mix(g, col * vec3(1.06, 0.9, 0.7), pool);
+    col = mix(g, lit, warm * uGlow * (1.0 - cov));
+    hatch *= 1.0 - warm * uGlow;
+  }
+
   vec3 vn = normalize(mat3(viewMatrix) * n);
   gl_FragColor = vec4(col, hatch);
   gNormalId = vec4(vn * 0.5 + 0.5, idOut);
@@ -277,6 +315,12 @@ function createInkMaterial(atlas: THREE.Texture, atlasSize: number): THREE.Shade
       uPx: { value: 1 },
       uHatchGap: { value: LOOK.hatchGap },
       uCross: { value: 1 },
+      uHour: { value: 0 },
+      uTint: { value: new THREE.Vector3(1, 1, 1) },
+      uLift: { value: new THREE.Vector3() },
+      uSat: { value: 1 },
+      uGlow: { value: 0 },
+      uLamp: { value: new THREE.Vector4() },
     },
   });
   mat.toneMapped = false;
@@ -322,6 +366,8 @@ uniform float uFogMax;
 uniform float uFarLine;
 uniform vec2 uCrease;     // normal difference where a crease starts to ink, and where it is full
 uniform vec2 uCreaseFar;  // distance over which creases thin out
+uniform float uStars;
+uniform float uClock;
 
 varying vec2 vUv;
 
@@ -333,6 +379,23 @@ float hash(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
   p3 += dot(p3, p3.yzx + 33.33);
   return fract((p3.x + p3.y) * p3.z);
+}
+
+// Stars, drawn as dots of paper left bare. One to a cell of the sky at most, a few with four points.
+float starAt(vec3 dir) {
+  vec2 p = vec2(atan(dir.z, dir.x) * 26.0, asin(clamp(dir.y, -1.0, 1.0)) * 26.0);
+  float squeeze = max(0.25, sqrt(max(0.0, 1.0 - dir.y * dir.y)));
+  vec2 cell = floor(p);
+  float r = hash(cell + 41.0);
+  if (r < 0.66) return 0.0;
+  vec2 at = vec2(0.25) + 0.5 * vec2(hash(cell + 7.0), hash(cell + 19.0));
+  vec2 d = abs(fract(p) - at) * vec2(squeeze, 1.0);
+  float size = mix(0.022, 0.05, hash(cell + 3.0));
+  float big = step(0.955, r);
+  float tw = 0.72 + 0.28 * sin(uClock * (0.6 + 1.7 * hash(cell + 11.0)) + r * 90.0);
+  float dotted = 1.0 - smoothstep(size * 0.7, size, length(d));
+  float points = 1.0 - smoothstep(0.012, 0.03, d.x * d.y * 60.0 + max(d.x, d.y) * 0.14);
+  return max(dotted, big * points * step(max(d.x, d.y), 0.2)) * tw * smoothstep(0.02, 0.22, dir.y);
 }
 
 float creaseK;
@@ -443,13 +506,20 @@ void main() {
   if (d0 >= 1.0) {
     // Sky. Three stops, placed by how high the eye is looking through this pixel.
     vec2 ndc = vUv * 2.0 - 1.0;
-    float e = normalize(uFwd + uRight * ndc.x + uUp * ndc.y).y;
+    vec3 dir = normalize(uFwd + uRight * ndc.x + uUp * ndc.y);
+    float e = dir.y;
     col = mix(uHorizon, uMid, smoothstep(0.0, 0.3, e));
     col = mix(col, uTop, smoothstep(0.2, 0.85, e));
     col = mix(col, uHaze, smoothstep(0.0, -0.3, e) * 0.9);
+    if (uStars > 0.0) col = mix(col, vec3(0.99, 0.96, 0.88), starAt(dir) * uStars);
   } else {
     float z0 = viewZ(d0);
     float fog = smoothstep(uFog.x, uFog.y, z0) * uFogMax;
+    // At night the moon comes through the haze.
+    if (uStars > 0.0) {
+      vec2 at = vUv * 2.0 - 1.0;
+      fog *= 1.0 - 0.5 * uStars * smoothstep(1100.0, 1180.0, z0 * length(uFwd + uRight * at.x + uUp * at.y));
+    }
     // Hatching is violet, except on things already darker than the violet, where it goes darker still.
     float luma = dot(c0.rgb, vec3(0.299, 0.587, 0.114));
     vec3 hc = mix(c0.rgb * 0.4, uHatchCol, smoothstep(0.1, 0.25, luma));
@@ -568,6 +638,8 @@ export function createInk(canvas: HTMLCanvasElement, tier: QualityTier): Ink | n
       uFarLine: { value: LOOK.farLine },
       uCrease: { value: new THREE.Vector2(0.14, 0.32) },
       uCreaseFar: { value: new THREE.Vector2(50, 220) },
+      uStars: { value: 0 },
+      uClock: { value: 0 },
     },
   });
   comp.toneMapped = false;
@@ -584,6 +656,10 @@ export function createInk(canvas: HTMLCanvasElement, tier: QualityTier): Ink | n
   let calm = false;
   const sway = inkU.uSway.value as number;
   const count = { calls: 0, triangles: 0 };
+  const inkDay = vec3From(palette.ink);
+  const inkNight = vec3From('#0a0920');
+  const hatchDay = vec3From(palette.shadow);
+  const hatchNight = vec3From('#151238');
   let pr = 1;
   let sizeW = 0;
   let sizeH = 0;
@@ -658,10 +734,25 @@ export function createInk(canvas: HTMLCanvasElement, tier: QualityTier): Ink | n
       calm = on;
       inkU.uSway.value = on ? 0 : sway;
     },
+    setHour(g, at) {
+      inkU.uHour.value = g[G.amount];
+      (inkU.uTint.value as THREE.Vector3).fromArray(g, G.tint);
+      (inkU.uLift.value as THREE.Vector3).fromArray(g, G.lift);
+      inkU.uSat.value = g[G.sat];
+      inkU.uGlow.value = g[G.glow];
+      (inkU.uLamp.value as THREE.Vector4).set(at.x, at.y + 1.1, at.z, g[G.lamp]);
+      (inkU.uSun.value as THREE.Vector3).fromArray(g, G.sun).normalize();
+      cu.uStars.value = g[G.stars];
+      // The lamp is only lit at night, so its strength is how much of a night it is. The violet
+      // hatching would be lighter than what it shades then, so it and the line go darker.
+      (cu.uInkCol.value as THREE.Vector3).lerpVectors(inkDay, inkNight, g[G.lamp]);
+      (cu.uHatchCol.value as THREE.Vector3).lerpVectors(hatchDay, hatchNight, g[G.lamp]);
+    },
     render(scene, camera, timeSeconds, into) {
       if (lost) return;
       renderer.info.reset();
       inkU.uTime.value = still ? 0 : timeSeconds;
+      cu.uClock.value = still || calm ? 0 : timeSeconds;
       cu.uSeed.value = still || calm ? 1 : 1 + (Math.floor(timeSeconds * 8) % 61);
 
       renderer.setRenderTarget(target);

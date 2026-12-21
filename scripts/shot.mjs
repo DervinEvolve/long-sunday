@@ -12,6 +12,7 @@
 //   --solo            build only that district
 //   --cam x,y,z,tx,ty,tz   fixed camera: from the first point, looking at the second
 //   --yaw deg         which way he faces (0 north, 90 west)
+//   --h hour          dusk or night (the drawing's afternoon without it)
 //   --size WxH        viewport (1280x720)
 //   --q tier          low, medium or high (high: software GL would guess low)
 //   --wait ms         extra settle time before the shot (400)
@@ -66,6 +67,7 @@ function url(extra) {
   const q = new URLSearchParams({ still: '1', q: quality, ...extra });
   if (!opt.ui) q.set('ui', '0');
   if (opt.debug) q.set('debug', '1');
+  if (typeof opt.h === 'string') q.set('h', opt.h);
   return `http://localhost:${port}/?${q}`;
 }
 

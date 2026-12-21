@@ -1,9 +1,9 @@
 // The address bar. #d=<district> stands the visitor in a place and #e=<entry> opens a caption, so any
 // spot in the world can be sent to someone as a link. #look=built asks for the built version of the
 // world, and goes with either of the others (#d=studio&look=built). While walking, the address follows
-// along without adding to the Back history.
+// along without adding to the Back history. #h=dusk and #h=night ask for an hour in the drawing.
 import './links.css';
-import type { DistrictId, Entry, Look } from '../types';
+import type { DistrictId, Entry, Hour, Look } from '../types';
 import { ENTRY_BY_ID } from '../content/content';
 import { SITE_BY_ID } from '../world/layout';
 import type { Overlays } from './overlay';
@@ -13,6 +13,8 @@ export interface LinkTarget {
   entry: Entry | null;
   /** Null when the address says nothing about the look. */
   look: Look | null;
+  /** Null when the address says nothing about the hour. */
+  hour: Hour | null;
 }
 
 export interface Links {
@@ -26,6 +28,8 @@ export interface Links {
   setEntry(id: string | null): void;
   /** The look asked for changed. The built one is written into the address, the drawing is not. */
   setLook(look: Look): void;
+  /** The hour changed. The afternoon is not written into the address. */
+  setHour(hour: Hour): void;
   /** The same overlay manager for the caption to use, with its closing noted in the address. */
   watch(overlays: Overlays): Overlays;
   /** Someone pasted a new address into the open page. */
@@ -36,6 +40,7 @@ export function createLinks(): Links {
   let place: DistrictId | null = null;
   let entry: string | null = null;
   let look: Look = 'ink';
+  let hour: Hour = 'day';
   // A plain address stays plain until the visitor leaves the place they began in or opens something.
   let walking = false;
   let touched = location.hash.length > 1;
@@ -43,7 +48,9 @@ export function createLinks(): Links {
   function write(): void {
     const where = entry ? `e=${entry}` : place && touched ? `d=${place}` : '';
     const how = look === 'real' ? 'look=built' : '';
-    const want = where || how ? `#${[where, how].filter(Boolean).join('&')}` : '';
+    const when = hour === 'day' ? '' : `h=${hour}`;
+    const said = [where, how, when].filter(Boolean);
+    const want = said.length ? `#${said.join('&')}` : '';
     if (want === location.hash) return;
     try {
       history.replaceState(history.state, '', want || location.pathname + location.search);
@@ -65,10 +72,12 @@ export function createLinks(): Links {
       const e = q.get('e');
       const d = q.get('d');
       const l = q.get('look');
+      const h = q.get('h');
       return {
         entry: e && Object.hasOwn(ENTRY_BY_ID, e) ? ENTRY_BY_ID[e] : null,
         district: d && Object.hasOwn(SITE_BY_ID, d) ? (d as DistrictId) : null,
         look: l === 'built' || l === 'real' ? 'real' : l === 'drawn' || l === 'ink' ? 'ink' : null,
+        hour: h === 'day' || h === 'dusk' || h === 'night' ? h : null,
       };
     },
     begin(at) {
@@ -91,6 +100,12 @@ export function createLinks(): Links {
       // An address that already asks for built is left as it is, so a link opened here keeps its place.
       const says = /(^#|&)look=/.test(location.hash);
       if (next === 'real' ? !/(^#|&)look=(built|real)(&|$)/.test(location.hash) : says) write();
+    },
+    setHour(next) {
+      if (next === hour) return;
+      hour = next;
+      // A link that already names this hour is left as it is, so its place is kept.
+      if (new URLSearchParams(location.hash.slice(1)).get('h') !== next) write();
     },
     watch(overlays) {
       return {

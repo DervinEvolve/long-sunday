@@ -11,6 +11,8 @@
     "preview": "vite preview --port 4173 --strictPort",
     "preview:locked": "vite preview --outDir dist-locked --port 4174 --strictPort",
     "typecheck": "tsc --noEmit",
+    "test": "node --test tests/*.test.mjs",
+    "smoke": "node scripts/smoke.mjs",
     "real:export": "node tools/real/export.mjs",
     "real:textures": "node tools/real/py.mjs textures.py",
     "real:bake": "node tools/real/py.mjs bake.py",

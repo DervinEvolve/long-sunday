@@ -11,6 +11,7 @@
 //   ?cam=x,y,z,tx,ty,tz   a fixed camera looking from the first point at the second
 //   ?yaw=deg         face this way on arrival (0 is north, 90 is west)
 //   ?ui=0            skip the interface even when it exists
+//   ?h=dusk|night    start at that hour, with no fade
 //   ?look=real       start in the real look, when this build and this device have it
 import type { DistrictId, PoiHit, QualityTier, WorldApi } from './types';
 import { createInk } from './engine/ink';
@@ -177,6 +178,9 @@ function boot(): void {
     else world.teleport({ x: SPAWN.x, z: SPAWN.z }, yaw ?? SPAWN.yaw);
   };
   if (yaw !== undefined) toStart();
+
+  const hour = params.get('h');
+  if (hour === 'dusk' || hour === 'night') world.setHour(hour);
 
   const cam = numbers(params.get('cam'));
   if (cam) world.setFreeCamera(cam, cam.slice(3));
