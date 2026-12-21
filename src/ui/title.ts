@@ -3,11 +3,14 @@
 import { SITE } from '../content/content';
 import { el, key, uid } from './dom';
 import { WORDS } from './words';
+import { EVENING } from './wordsEvening';
 
 export interface TitleOptions {
   /** Left out on the page with no world behind it. Then only the index is offered. */
   onWalk: (() => void) | null;
   onIndex: () => void;
+  /** The guided ride. Left out where there is no world. */
+  onRide?: () => void;
 }
 
 export interface TitleCard {
@@ -39,6 +42,7 @@ export function createTitle(opts: TitleOptions): TitleCard {
   let track: HTMLElement | null = null;
   let fill: HTMLElement | null = null;
   let walk: HTMLButtonElement | null = null;
+  let ride: HTMLButtonElement | null = null;
   let lookLine: HTMLElement | null = null;
 
   if (opts.onWalk) {
@@ -70,8 +74,15 @@ export function createTitle(opts: TitleOptions): TitleCard {
   const index = el('button', opts.onWalk ? 'ui-btn' : 'ui-btn ui-btn--primary', WORDS.index);
   index.type = 'button';
   index.addEventListener('click', opts.onIndex);
+  if (opts.onRide) {
+    ride = el('button', 'ui-btn', EVENING.ride);
+    ride.type = 'button';
+    ride.addEventListener('click', opts.onRide);
+    actions.appendChild(ride);
+  }
   actions.appendChild(index);
   card.appendChild(actions);
+  if (opts.onRide) card.appendChild(el('p', 'ui-title__ride', EVENING.rideLength));
 
   if (opts.onWalk) {
     const keys = el('p', 'ui-title__help ui-only-keys');
@@ -102,12 +113,14 @@ export function createTitle(opts: TitleOptions): TitleCard {
       if (fill) fill.style.transform = 'scaleX(1)';
       if (track) track.setAttribute('aria-valuenow', '100');
       if (label) label.textContent = WORDS.ready;
-      if (walk) walk.removeAttribute('aria-disabled');
+      walk?.removeAttribute('aria-disabled');
+      ride?.removeAttribute('aria-disabled');
     },
     setWaiting() {
       if (ready) return;
       if (label) label.textContent = WORDS.soon;
-      if (walk) walk.setAttribute('aria-disabled', 'true');
+      walk?.setAttribute('aria-disabled', 'true');
+      ride?.setAttribute('aria-disabled', 'true');
     },
     hide() {
       if (root.hidden) return;

@@ -1,0 +1,352 @@
+/*
+  Long Sunday, the later additions: the rail of small buttons, the one line of news, the ride, the
+  postcard and the passport. Tokens and the shared pieces are in tokens.css.
+*/
+
+/* ------------------------------------------------------------------------------------------- */
+/* The rail: a column under the top row, at the right edge                                       */
+/* ------------------------------------------------------------------------------------------- */
+
+.ui-rail {
+  position: absolute;
+  top: calc(var(--ls-edge) + var(--ls-safe-top) + var(--ls-tap) + var(--ls-s3));
+  right: calc(var(--ls-edge) + var(--ls-safe-right));
+  display: flex;
+  flex-direction: column;
+  gap: var(--ls-s2);
+  pointer-events: auto;
+}
+
+/* A short window: the thumb controls own the bottom, so the column lies down under the top row. */
+@media (max-height: 30rem) {
+  .ui-rail {
+    flex-direction: row;
+  }
+}
+
+.ui-rail .ui-icon-btn[aria-disabled='true'] {
+  color: var(--ls-text-soft);
+  background: var(--ls-surface-sunk);
+}
+
+.ui-rail .ui-icon-btn[aria-pressed='true'] {
+  color: var(--ls-surface);
+  background: var(--ls-line);
+}
+
+/* ------------------------------------------------------------------------------------------- */
+/* One line of news                                                                             */
+/* ------------------------------------------------------------------------------------------- */
+
+.ui-toast {
+  position: absolute;
+  top: calc(var(--ls-edge) + var(--ls-safe-top) + var(--ls-tap) + var(--ls-s6));
+  left: 50%;
+  width: max-content;
+  max-width: min(24rem, calc(100% - 2 * (var(--ls-tap) + var(--ls-edge) + var(--ls-s4))));
+  padding: var(--ls-s2) var(--ls-s4);
+  font-family: var(--ls-font-display);
+  font-size: var(--ls-text-md);
+  line-height: var(--ls-leading-snug);
+  text-align: center;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateX(-50%);
+  transition: opacity var(--ls-dur-out) var(--ls-ease-out), visibility 0s linear var(--ls-dur-out);
+}
+
+.ui-hud.is-on .ui-toast.is-on {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity var(--ls-dur-in) var(--ls-ease-out), visibility 0s;
+}
+
+/* Upright phones letter the place name under the buttons, so the news goes under that. */
+@media (max-width: 30rem) {
+  .ui-toast {
+    top: calc(var(--ls-edge) + var(--ls-safe-top) + var(--ls-tap) + 5.75rem);
+  }
+}
+
+@media (max-height: 30rem) {
+  .ui-toast {
+    top: calc(var(--ls-edge) + var(--ls-safe-top) + 2 * var(--ls-tap) + var(--ls-s5));
+  }
+}
+
+/* ------------------------------------------------------------------------------------------- */
+/* The ride                                                                                     */
+/* ------------------------------------------------------------------------------------------- */
+
+/* The ride has the screen to itself: no prompt, no place name, no thumb controls, and of the small
+   buttons only the sound and the hour. */
+#ui.ui--ride :is(.ui-hud__low, .ui-plate, .ui-touch, .ui-rail > :nth-child(n + 3)) {
+  display: none;
+}
+
+.ui-ride {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--ls-z-hud) + 1);
+  pointer-events: none;
+}
+
+.ui--overlay .ui-ride {
+  visibility: hidden;
+}
+
+.ui-ride__card {
+  position: absolute;
+  bottom: calc(var(--ls-edge) + var(--ls-safe-bottom) + 6px);
+  left: calc(var(--ls-edge) + var(--ls-safe-left));
+  display: flex;
+  flex-direction: column;
+  gap: var(--ls-s3);
+  width: min(26rem, calc(100% - 2 * var(--ls-edge) - var(--ls-safe-left) - var(--ls-safe-right) - 6px));
+  padding: var(--ls-s4);
+  pointer-events: auto;
+}
+
+/* Room for the longest line, so the card does not jump from stop to stop. */
+.ui-ride__words {
+  min-height: 7.25rem;
+}
+
+.ui-ride__of {
+  font-size: var(--ls-text-sm);
+  line-height: var(--ls-leading-snug);
+  color: var(--ls-text-soft);
+}
+
+.ui-ride__name {
+  font-size: var(--ls-text-xl);
+  margin-block: 0.15rem 0.35rem !important;
+}
+
+.ui-ride__what {
+  font-size: var(--ls-text-md);
+  line-height: 1.4;
+}
+
+.ui-ride__track {
+  display: flex;
+  gap: 4px;
+}
+
+.ui-ride__tick {
+  flex: 1;
+  height: 6px;
+  overflow: hidden;
+  border: 1.5px solid var(--ls-line);
+  border-radius: 3px;
+}
+
+.ui-ride__tick > span {
+  display: block;
+  height: 100%;
+  background: var(--ls-line);
+  transform: scaleX(0);
+  transform-origin: left center;
+}
+
+.ui-ride__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ls-s2);
+  padding-bottom: 3px;
+}
+
+.ui-ride__row > .ui-btn--primary {
+  margin-left: auto;
+}
+
+.ui-ride .ui-icon-btn:disabled {
+  color: var(--ls-text-soft);
+  background: var(--ls-surface-sunk);
+  cursor: default;
+}
+
+/* A page turning: paper with an ink edge crosses the screen on a slant. It covers everything from
+   about 0.2 s to 0.35 s, which is when he is moved. */
+.ui-ride__wipe {
+  position: absolute;
+  inset: 0 -30%;
+  background: var(--ls-surface);
+  border: solid var(--ls-line);
+  border-width: 0 5px;
+  visibility: hidden;
+  transform: translateX(110%) skewX(-10deg);
+}
+
+.ui-ride__wipe.is-on {
+  visibility: visible;
+  animation: ui-wipe 640ms both;
+}
+
+@keyframes ui-wipe {
+  0% {
+    transform: translateX(110%) skewX(-10deg);
+    animation-timing-function: cubic-bezier(0.3, 0.7, 0.4, 1);
+  }
+  36%,
+  54% {
+    transform: translateX(0) skewX(-10deg);
+    animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.4);
+  }
+  100% {
+    transform: translateX(-110%) skewX(-10deg);
+    visibility: hidden;
+  }
+}
+
+.ui-title__ride {
+  font-size: var(--ls-text-sm);
+  line-height: var(--ls-leading-snug);
+}
+
+/* ------------------------------------------------------------------------------------------- */
+/* The passport and the postcard                                                                */
+/* ------------------------------------------------------------------------------------------- */
+
+.ui-pass,
+.ui-post {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  width: min(38rem, calc(100% - 2 * var(--ls-edge) - var(--ls-safe-left) - var(--ls-safe-right) - 6px));
+  max-height: calc(100% - 2 * var(--ls-edge) - var(--ls-safe-top) - var(--ls-safe-bottom) - 6px);
+  pointer-events: auto;
+  opacity: 0;
+  transform: translate(-50%, -50%);
+  transition: opacity var(--ls-dur-out) var(--ls-ease-out);
+}
+
+.ui-pass.is-open,
+.ui-post.is-open {
+  opacity: 1;
+  transition-duration: var(--ls-dur-in);
+}
+
+.ui-pass__head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ls-s3);
+  padding: var(--ls-s2) var(--ls-s2) calc(var(--ls-s2) + 3px) var(--ls-s4);
+  border-bottom: 2px solid var(--ls-line);
+}
+
+.ui-pass__title {
+  font-size: var(--ls-text-md);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.ui-pass__body,
+.ui-post__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ls-s3);
+  min-height: 0;
+  padding: var(--ls-s4) var(--ls-s4) var(--ls-s5);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+
+.ui-pass__body > *,
+.ui-post__body > * {
+  flex: none;
+}
+
+.ui-pass__count {
+  font-family: var(--ls-font-display);
+  font-size: var(--ls-text-lg);
+  line-height: var(--ls-leading-snug);
+}
+
+.ui-pass__stamps {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(6.4rem, 1fr));
+  gap: var(--ls-s3);
+  padding: var(--ls-s1) 0;
+  list-style: none;
+}
+
+.ui-pass__stamp {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.2rem;
+  width: 100%;
+  max-width: 8.75rem;
+  aspect-ratio: 1;
+  margin-inline: auto !important;
+  padding: var(--ls-s2);
+  text-align: center;
+  color: var(--ls-text-soft);
+  background: none;
+  border: 2px dashed currentColor;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.ui-pass__stamp.is-in {
+  color: var(--ls-stamp);
+  border: 3px solid currentColor;
+  outline: 1.5px solid currentColor;
+  outline-offset: -9px;
+  transform: rotate(var(--tilt));
+}
+
+.ui-pass__stamp:focus-visible {
+  outline: 3px solid var(--ls-focus);
+  outline-offset: 3px;
+}
+
+.ui-pass__name {
+  font-family: var(--ls-font-display);
+  font-size: var(--ls-text-sm);
+  line-height: 1.15;
+}
+
+.ui-pass__years {
+  font-size: 0.75rem;
+  line-height: 1.2;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ui-pass__stamp:hover {
+    background: var(--ls-surface-hover);
+  }
+}
+
+.ui-pass__clear {
+  align-self: flex-start;
+}
+
+.ui-post__img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 2px solid var(--ls-line);
+  border-radius: 3px;
+}
+
+.ui-post__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ls-s3);
+  padding-bottom: 3px;
+}
+
+/* A window wider than it is tall: hold the picture to the height there is. */
+@media (min-aspect-ratio: 1/1) {
+  .ui-post {
+    width: clamp(18rem, (100vh - 15rem) / 0.7, min(46rem, 100% - 2 * var(--ls-edge)));
+  }
+}

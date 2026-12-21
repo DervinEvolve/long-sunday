@@ -8,6 +8,7 @@ import { createLookSetting, lookKeyRow, lookTouchRow, type LookSwitch } from './
 import { WORDS } from './words';
 import { MORE } from './wordsMore';
 import { LINES } from './wordsUi';
+import { EVENING } from './wordsEvening';
 
 export interface SettingsOptions {
   world: WorldApi;
@@ -16,6 +17,8 @@ export interface SettingsOptions {
   root: HTMLElement;
   /** The switch between the drawn and the built world. Left out where there is no world. */
   look?: LookSwitch;
+  /** Start the guided ride. */
+  onRide?: () => void;
 }
 
 export interface SettingsPanel {
@@ -166,6 +169,10 @@ export function createSettings(opts: SettingsOptions): SettingsPanel {
         [[key('E')], MORE.closer],
         [[key('M')], MORE.map],
         ...(lookKey ? [lookKey] : []),
+        [[key('T')], EVENING.hourKey],
+        [[key('N')], EVENING.sound],
+        [[key('P')], EVENING.postcard],
+        [[key('B')], EVENING.passport],
         [[key('Esc')], WORDS.close],
       ]),
       list('ui-only-touch', [
@@ -174,9 +181,20 @@ export function createSettings(opts: SettingsOptions): SettingsPanel {
         [[MORE.eye], MORE.closer],
         [[MORE.mapButton], MORE.map],
         ...(lookTouch ? [lookTouch] : []),
+        [[EVENING.touchRail], EVENING.touchWhat],
       ]),
     );
     return section;
+  }
+
+  function rideSet(onRide: () => void): HTMLElement {
+    const set = el('div', 'ui-settings__set');
+    const b = el('button', 'ui-btn ui-btn--small', EVENING.ride);
+    b.type = 'button';
+    b.style.alignSelf = 'flex-start';
+    b.addEventListener('click', onRide);
+    set.append(b, el('p', 'ui-settings__note', EVENING.rideLength));
+    return set;
   }
 
   function build(): HTMLElement {
@@ -196,7 +214,7 @@ export function createSettings(opts: SettingsOptions): SettingsPanel {
     head.append(title, close);
 
     const body = el('div', 'ui-settings__body');
-    body.append(...(opts.look ? [createLookSetting(opts.look)] : []), qualitySet(), calmCheck(), controls());
+    body.append(...(opts.onRide ? [rideSet(opts.onRide)] : []), ...(opts.look ? [createLookSetting(opts.look)] : []), qualitySet(), calmCheck(), controls());
     root.append(head, body);
     applyCalm();
     return root;

@@ -13,18 +13,25 @@
 //   tokens.css                every colour, size and rule as a CSS custom property
 import './tokens.css';
 import './ui.css';
+import './evening.css';
 import type { Collider, DistrictId, Entry, WorldApi } from '../types';
 import { ENTRY_BY_ID } from '../content/content';
 import { SITE_BY_ID } from '../world/layout';
 import { createCaption } from './caption';
 import { el } from './dom';
+import { createHour } from './hour';
 import { createHud, type Hud } from './hud';
 import { createIndex } from './indexPage';
 import { createLinks } from './links';
 import { createLookButton, createLookNote, createLookSwitch, drawTitleLine, type LookSwitch } from './look';
 import { MAP_ICON, createMap } from './map';
 import { createOverlays, type Overlays } from './overlay';
+import { createPassport } from './passport';
+import { createPostcard } from './postcard';
+import { createRail, createToast } from './rail';
+import { createRide } from './ride';
 import { SETTINGS_ICON, createSettings } from './settings';
+import { createSound } from './sound';
 import { createTitle } from './title';
 import { MORE } from './wordsMore';
 
@@ -92,6 +99,7 @@ export function mountUi(world: WorldApi, root: HTMLElement): void {
 
   let walking = false;
   let wantWalk = false;
+  let wantRide = false;
   let wantPlace: DistrictId | null = null;
   let standLater: Entry | null = null;
 
@@ -103,7 +111,7 @@ export function mountUi(world: WorldApi, root: HTMLElement): void {
       } else hud.mapHandler()?.();
     },
   });
-  const title = createTitle({ onWalk: walkIn, onIndex: () => index.open() });
+  const title = createTitle({ onWalk: walkIn, onIndex: () => index.open(), onRide: rideIn });
   root.append(hud.el, title.el);
 
   const overlays = createOverlays(root, world);
@@ -115,12 +123,15 @@ export function mountUi(world: WorldApi, root: HTMLElement): void {
   function showEntry(entry: Entry): void {
     caption.open(entry);
     links.setEntry(entry.id);
+    passport.read(entry.id);
+    sound.page();
   }
 
   function walkIn(): void {
     if (walking) return;
     if (!world.ready) {
       wantWalk = true;
+      wantRide = false;
       title.setWaiting();
       return;
     }
@@ -136,10 +147,34 @@ export function mountUi(world: WorldApi, root: HTMLElement): void {
       world.teleport(wantPlace);
       wantPlace = null;
     }
+    // The world may have named the place already, so the first stamp is asked for.
+    settle();
+  }
+
+  /** Catch up with where he stands, a moment later: the world notices a move on its next frame. */
+  function settle(): void {
+    window.setTimeout(() => {
+      if (!walking || ride.on()) return;
+      links.setDistrict(world.player().district);
+      passport.check();
+    }, 200);
+  }
+
+  // The ride. Pressed before the world is ready it waits, the same as Walk in.
+  function rideIn(): void {
+    if (ride.on()) return;
+    wantRide = true;
+    if (!world.ready) {
+      title.setWaiting();
+      return;
+    }
+    ride.start();
+    wantRide = false;
   }
 
   function goThere(id: DistrictId): void {
     overlays.close();
+    ride.leave();
     if (walking) {
       world.teleport(id);
       return;
@@ -160,14 +195,15 @@ export function mountUi(world: WorldApi, root: HTMLElement): void {
     const stand = standLater ? standFor(standLater) : null;
     standLater = null;
     if (stand) world.teleport(stand, stand.yaw);
-    if (wantWalk) walkIn();
+    if (wantRide) rideIn();
+    else if (wantWalk) walkIn();
   }
 
   world.on('progress', (p) => title.setProgress(p));
   world.on('ready', whenReady);
   world.on('district', (site) => {
     hud.setDistrict(site);
-    links.setDistrict(site ? site.id : null);
+    if (!ride.on()) links.setDistrict(site ? site.id : null);
   });
   world.on('poi', (hit) => hud.setPoi(hit));
   world.on('moved', () => hud.moved());
@@ -208,8 +244,37 @@ export function mountUi(world: WorldApi, root: HTMLElement): void {
   look.onChange((v) => links.setLook(v.wanted));
   if (title.lookLine) drawTitleLine(title.lookLine, look);
 
+  // The small buttons down the side, and what they open.
+  const rail = createRail(overlays, () => walking && !ride.on());
+  const toast = createToast();
+  const sound = createSound(world, rail);
+  createHour(world, rail, look, toast.show);
+  world.on('hour', (h) => links.setHour(h));
+  createPostcard(world, overlays, rail, () => sound.page());
+  const passport = createPassport({
+    world,
+    overlays,
+    rail,
+    go: goThere,
+    say: toast.show,
+    walking: () => walking && !ride.on(),
+    onStamp: () => sound.stamp(),
+  });
+  const ride = createRide({ world, overlays, root, begin: walkIn, openIndex: () => index.open(), onLeave: settle });
+  hud.el.append(rail.el, toast.el);
+  root.append(ride.el);
+
   const map = createMap({ world, overlays, go: goThere });
-  const settings = createSettings({ world, overlays, root, look });
+  const settings = createSettings({
+    world,
+    overlays,
+    root,
+    look,
+    onRide: () => {
+      overlays.close();
+      ride.start();
+    },
+  });
   hud.addCornerButton({ label: MORE.map, icon: MAP_ICON, text: MORE.map, onClick: () => map.open() });
   hud.addCornerEl(createLookButton(look));
   hud.addCornerButton({ label: MORE.settings, icon: SETTINGS_ICON, onClick: () => settings.open() });
@@ -219,12 +284,14 @@ export function mountUi(world: WorldApi, root: HTMLElement): void {
   // A link can open straight at a place (#d=) or at a caption (#e=). Before the walk has started the
   // title card stays up over that place, the same as the ?d= switch.
   function follow(): void {
-    const { entry, district, look: asked } = links.read();
+    const { entry, district, look: asked, hour } = links.read();
+    if (hour) world.setHour(hour);
     // A pasted link that names a look gets it. One that does not leaves the look alone.
     if (asked && asked !== look.view().wanted) look.set(asked, false);
     const place = entry ? entry.district : district;
     if (!place) return;
     if (walking) overlays.close();
+    ride.leave();
     const stand = entry ? standFor(entry) : null;
     if (stand) world.teleport(stand, stand.yaw);
     else world.teleport(place);
